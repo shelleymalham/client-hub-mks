@@ -1477,6 +1477,9 @@ function setPath(p,v){const k=p.split('.');const last=k.pop();const o=k.reduce((
 function overall(){let w='g';for(const [k] of RAGN){const s=S.rag[k].s;if(s==='r')return'r';if(s==='a')w='a'}return w}
 function readyStats(){const l=S.checklist.filter(t=>READY.includes(t.phase));const d=l.filter(t=>t.done).length;return{d,n:l.length,all:l.length>0&&d===l.length}}
 function elapsed(){const end=Math.max(1,...S.plan.map(p=>p.start+(p.type==='ms'?1:p.len)));return Math.max(0,Math.min(1,(todayIdx()+1)/end))}
+/* Budget marker: share of the planned days (resourcing) that fall on or before today. The published board carries only this curve, never names or days. */
+function dueCurve(){const it=(S.plan||[]).filter(p=>p.type!=='ms').map(p=>({s:p.start,l:Math.max(1,p.len||1),d:Object.entries(p.res||{}).reduce((a,[k,v])=>a+(((S.team||[]).find(t=>t.id===k)||{}).nonbill?0:(+v||0)),0)})).filter(x=>x.d>0);const tot=it.reduce((a,x)=>a+x.d,0);if(!tot)return null;const end=Math.max(...it.map(x=>x.s+x.l));const out=[];for(let i=0;i<=end;i++){let due=0;it.forEach(x=>{due+=x.d*Math.max(0,Math.min(x.l,i-x.s+1))/x.l});out.push(Math.round(due/tot*1000)/1000)}return out}
+function dueFrac(){const c=dueCurve()||S.dueCurve;if(!c||!c.length)return null;return c[Math.min(Math.max(0,todayIdx()),c.length-1)]}
 function weekInfo(){
   const ti=todayIdx();const start=parse(S.meta.start);const now=nowD();now.setHours(12,0,0,0);
   const end=Math.max(1,...S.plan.map(p=>p.start+(p.type==='ms'?1:p.len)));
@@ -1935,7 +1938,7 @@ function viewPlan(ro){
 
 /* ---------- view: status board ---------- */
 function viewBoard(ro){
-  const ed=ED()&&!ro;const m=S.meta;const ov=overall();const el=elapsed();
+  const ed=ED()&&!ro;const m=S.meta;const ov=overall();const el=elapsed();const mkp=dueFrac(),mk=mkp==null?el:mkp,mkl=mkp==null?'time elapsed':'planned days due by today';
   const bt=budTotals();const sold=bt.sold,used=bt.used,rem=sold-used,bp=sold?used/sold:0;
   const ti=todayIdx();
   const ms=S.plan.filter(p=>p.type==='ms'&&p.start>=ti).sort((a,b)=>a.start-b.start).slice(0,3);
@@ -1965,15 +1968,15 @@ function viewBoard(ro){
   const status=`<section class="card"><div class="lbl">Status update</div>${ed?`<textarea data-bind="status" rows="4">${esc(S.status)}</textarea>`:`<p class="big">${esc(S.status)}</p>`}</section>`;
   const mile=`<section class="card"><div class="lbl">Upcoming milestones</div>${ms.length?ms.map(x=>{const dd=x.start-ti;const when=dd<=0?'Today':dd===1?'Tomorrow':'in '+dd+' working days';
     return `<div class="ms-row"><span class="dia"></span><div><b>${esc(x.label)}</b><span>${fmt(idxToDate(x.start),{weekday:'long',day:'numeric',month:'long'})}</span></div><em>${when}</em></div>`}).join(''):'<div class="empty">No upcoming milestones on the plan.</div>'}</section>`;
-  const bcol=bp>1?'var(--r)':bp>el+.1?'var(--a)':'var(--g)';
+  const bcol=bp>1?'var(--r)':bp>mk+.1?'var(--a)':'var(--g)';
   const budget=`<section class="card"><div class="lbl">Budget</div>
     <div class="bnum"><div><b>${used%1?used.toFixed(1):used}</b><span> days used</span></div><div><b>${rem%1?rem.toFixed(1):rem}</b><span> days left of ${sold}</span></div></div>
-    <div class="bb" role="img" aria-label="${Math.round(bp*100)}% of days used"><i style="width:${Math.min(100,bp*100)}%;background:${bcol}"></i><u style="left:${el*100}%" title="Time elapsed"></u></div>
-    <div class="track-l"><span>${Math.round(bp*100)}% of days used</span><span>Marker = ${Math.round(el*100)}% of time elapsed</span></div>
+    <div class="bb" role="img" aria-label="${Math.round(bp*100)}% of days used"><i style="width:${Math.min(100,bp*100)}%;background:${bcol}"></i><u style="left:${mk*100}%" title="Marker: ${mkl}"></u></div>
+    <div class="track-l"><span>${Math.round(bp*100)}% of days used</span><span>Marker = ${Math.round(mk*100)}% of ${mkl}</span></div>
     ${ed&&S.budget.split?`<p class="muted" style="font-size:13px;margin-top:10px">Sold: ${S.budget.split.map(x=>esc(x.label)+' '+x.days+'d').join(' · ')}. Contract £25,000 excl. VAT (SOW), plus AI token costs at cost, capped at £200 (team only).</p>`:''}
-    ${ed?`<div class="tbud">${TEAMSF().map(([k,nm,sh])=>{const b=teamBud(k);const pth=k==='research'?'budget':'budget.'+k;const bk=b.sold?b.used/b.sold:0,rk=b.sold-b.used;const ck=bk>1?'var(--r)':bk>el+.1?'var(--a)':'var(--g)';
+    ${ed?`<div class="tbud">${TEAMSF().map(([k,nm,sh])=>{const b=teamBud(k);const pth=k==='research'?'budget':'budget.'+k;const bk=b.sold?b.used/b.sold:0,rk=b.sold-b.used;const ck=bk>1?'var(--r)':bk>mk+.1?'var(--a)':'var(--g)';
       return `<div class="tbrow"><div class="tbh"><span class="tbn"><input type="text" class="tbname" value="${esc(sh)}" data-tname="${k}" aria-label="Team name" title="Rename this team"><button class="x" data-act="tbud-del" data-id="${k}" aria-label="Remove ${esc(sh)} team" title="Remove this team">×</button></span><span class="muted">${fmtD(b.used)} used \u00b7 ${fmtD(rk)} left of ${fmtD(b.sold)}</span></div>
-      <div class="bb sm" role="img" aria-label="${nm}: ${Math.round(bk*100)}% of days used"><i style="width:${Math.min(100,bk*100)}%;background:${ck}"></i><u style="left:${el*100}%" title="Time elapsed"></u></div>
+      <div class="bb sm" role="img" aria-label="${nm}: ${Math.round(bk*100)}% of days used"><i style="width:${Math.min(100,bk*100)}%;background:${ck}"></i><u style="left:${mk*100}%" title="Marker: ${mkl}"></u></div>
       <div class="frow"><label class="field">Days sold<input type="number" min="0" step="0.5" value="${esc(b.sold)}" data-bind="${pth}.sold" data-type="num" data-rerender="1"></label><label class="field">Days used before logging<input type="number" min="0" step="0.5" value="${esc(k==='research'?S.budget.used:(S.budget[k]||{}).used)}" data-bind="${pth}.used" data-type="num" data-rerender="1" title="Days used before you started logging time in the Budget by workstream table. Logged time adds to this.">${teamActual(k)?`<span class="muted" style="font-size:11.5px;font-weight:500">+ ${fmtD(teamActual(k))} logged in the budget table</span>`:''}</label></div></div>`}).join('')}<div><button class="btn sm ghost" data-act="tbud-add">+ Add team</button></div><p class="muted" style="font-size:12px">The client sees the overall budget only.</p></div>`:''}</section>`;
   const lines=(path,arr,ph,bl)=>ed?`<textarea data-lines="${path}"${bl?' data-bullets="1"':''} rows="4" placeholder="${ph}">${esc((arr||[]).map(x=>bl?'\u2022 '+x:x).join('\n'))}</textarea>`:((arr||[]).length?`<ul class="lines">${arr.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<div class="empty">Nothing to report.</div>');
   const chgL=(S.planlog||[]).filter(e=>e.share&&e.pub).slice(-5).reverse();
@@ -2287,7 +2290,7 @@ function modalHtml(){
       <h2>Lock this week’s board</h2>
       <p class="muted" style="font-size:14px">This saves a read-only copy of the board as it is right now, with the time it was locked. The live board carries on as the latest version.</p>
       <label class="field">Name<input type="text" id="lk-label" value="${esc(label)}" data-autofocus></label>
-      <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px"><input type="checkbox" id="lk-roll" checked style="width:18px;height:18px;margin-top:2px;flex:none"><span><b>Roll the board forward for next week</b><br><span class="muted" style="font-size:13px">“This week” moves to “Last week”, and Done actions are cleared from the live board. They stay in the locked copy.</span></span></label>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px"><input type="checkbox" id="lk-roll" checked style="width:18px;height:18px;margin-top:2px;flex:none"><span><b>Roll the board forward for next week</b><br><span class="muted" style="font-size:13px">“This week” moves to “Last week”, and Done actions are cleared from the live board. They stay in the locked copy. The status update and “This week” are pre-filled from this week’s plan, ready to edit.</span></span></label>
       <div class="mfoot"><button class="btn l" data-act="mclose">Cancel</button><button class="btn pri" data-act="lock-confirm">Lock board</button></div></div></div>`;
   }
   if(md.type==='dlv'){
@@ -2522,7 +2525,7 @@ async function copyActMailRich(){
 function makeSnapshot(){
   syncVer();const lv=S.versions.find(x=>x.id===S.liveVid)||S.versions[0];
   const m=S.meta;
-  return JSON.parse(JSON.stringify({meta:{project:m.project,client:m.client,code:m.code,start:m.start,weeks:m.weeks,showBH:m.showBH},rag:S.rag,status:S.status,progress:S.progress,actions:S.actions.filter(a=>!a.internal).map(a=>{const c=Object.assign({},a);if(c.noteInternal)delete c.note;delete c.noteInternal;if(c.note)c.noteShared=true;const i=aIni(a);if(i)c.ini=i;else delete c.ini;delete c.who;return c}),risks:S.risks.map(r=>{const c=Object.assign({},r);c.mitigations=riskMits(r).map(m=>{const q=Object.assign({},m);const i=mIni(m);if(i)q.ini=i;else delete q.ini;delete q.who;return q});['mitigation','own','who','ini','owner'].forEach(k=>delete c[k]);return c}),deliverables:S.deliverables,budget:{sold:budTotals().sold,used:budTotals().used,rate:0},admin:S.admin,rows:lv.rows||[],rowOrder:lv.rowOrder||[],rowNames:lv.rowNames||{},plan:lv.plan.map(p=>{const c=Object.assign({},p);delete c.res;delete c.ci;delete c.st;delete c.base;return c}),away:S.away,updatedAt:S.updatedAt||new Date().toISOString(),notesV2:true,planlog:(S.planlog||[]).filter(e=>e.share&&e.pub).map(e=>({id:e.id,at:e.at,title:e.title,pub:e.pub,share:true}))}));
+  return JSON.parse(JSON.stringify({meta:{project:m.project,client:m.client,code:m.code,start:m.start,weeks:m.weeks,showBH:m.showBH},rag:S.rag,status:S.status,progress:S.progress,actions:S.actions.filter(a=>!a.internal).map(a=>{const c=Object.assign({},a);if(c.noteInternal)delete c.note;delete c.noteInternal;if(c.note)c.noteShared=true;const i=aIni(a);if(i)c.ini=i;else delete c.ini;delete c.who;return c}),risks:S.risks.map(r=>{const c=Object.assign({},r);c.mitigations=riskMits(r).map(m=>{const q=Object.assign({},m);const i=mIni(m);if(i)q.ini=i;else delete q.ini;delete q.who;return q});['mitigation','own','who','ini','owner'].forEach(k=>delete c[k]);return c}),deliverables:S.deliverables,budget:{sold:budTotals().sold,used:budTotals().used,rate:0},admin:S.admin,rows:lv.rows||[],rowOrder:lv.rowOrder||[],rowNames:lv.rowNames||{},plan:lv.plan.map(p=>{const c=Object.assign({},p);delete c.res;delete c.ci;delete c.st;delete c.base;return c}),away:S.away,updatedAt:S.updatedAt||new Date().toISOString(),notesV2:true,planlog:(S.planlog||[]).filter(e=>e.share&&e.pub).map(e=>({id:e.id,at:e.at,title:e.title,pub:e.pub,share:true})),dueCurve:dueCurve()}));
 }
 function withSnap(D,asOf,fn){
   const real=S,realN=NOWO;
@@ -2533,7 +2536,7 @@ function docFor(D,asOf,stampObj){
   D.c=withSnap(D,asOf,()=>{
     const ti=todayIdx();const end=Math.max(1,...S.plan.map(p=>p.start+(p.type==='ms'?1:p.len)));
     const up=S.plan.filter(p=>p.type==='ms'&&p.start>=ti).sort((a,b)=>a.start-b.start).slice(0,3).map(x=>{const dd=x.start-ti;return{label:x.label,dateStr:fmt(idxToDate(x.start),{weekday:'long',day:'numeric',month:'long'}),whenStr:dd<=0?'Today':dd===1?'Tomorrow':'in '+dd+' working days'}});
-    return{weekText:weekInfo(),elapsed:elapsed(),ti,endIdx:end,overall:overall(),upcoming:up,weekLabels:Array.from({length:+S.meta.weeks||10},(_,w)=>fmt(idxToDate(w*5),{day:'numeric',month:'short'})),away:awayRowsData()};
+    return{weekText:weekInfo(),elapsed:(dueFrac()==null?elapsed():dueFrac()),elapsedLbl:(dueFrac()==null?'time elapsed':'planned days due'),ti,endIdx:end,overall:overall(),upcoming:up,weekLabels:Array.from({length:+S.meta.weeks||10},(_,w)=>fmt(idxToDate(w*5),{day:'numeric',month:'short'})),away:awayRowsData()};
   });
   D.stamp=stampObj;return D;
 }
@@ -2990,10 +2993,24 @@ async function storeArchive(entry){
   ARCH=[entry,...ARCH.filter(x=>x.id!==entry.id)];
   if(ui.store==='local'){try{localStorage.setItem('dpp-hub-archive',JSON.stringify(ARCH))}catch(e){}}
 }
+function weekDraft(wk){
+  syncVer();const lv=S.versions.find(x=>x.id===S.liveVid)||S.versions[0];
+  const a=wk*5,b=a+4,d=i=>fmt(idxToDate(i));
+  const bars=[],ms=[];
+  (lv.plan||[]).forEach(p=>{const len=p.len||1,s=p.start,e=s+len-1;if(e<a||s>b||len>10)return;
+    if(p.type==='ms'){if(s>=a)ms.push(p)}else bars.push(s>=a?p:Object.assign({},p,{cont:true}))});
+  bars.sort((x,y)=>x.start-y.start);ms.sort((x,y)=>x.start-y.start);
+  const lines=bars.map(p=>p.cont?p.label+' (continues)':p.label+' ('+((p.len||1)>1?'from ':'')+d(p.start)+')');
+  const have=new Set(bars.map(p=>String(p.label).toLowerCase()));
+  ms.forEach(p=>{if(!have.has(String(p.label).toLowerCase()))lines.push('Milestone: '+p.label+' ('+d(p.start)+')')});
+  const wc=fmt(idxToDate(a),{day:'numeric',month:'long'});
+  return {lines,status:'Coming up this week (w/c '+wc+'): '+lines.join('; ')+'.'};
+}
 async function doLock(label,roll){
   const entry={id:uid()+uid(),label,lockedAt:new Date().toISOString(),overall:overall(),weekText:weekInfo(),json:JSON.stringify(makeSnapshot())};
   try{await storeArchive(entry)}catch(e){toast('Couldn’t lock. Check you have edit access.');return false}
-  if(roll){S.progress.last=[...S.progress.this];S.progress.this=[];S.admin.decisions=[...(S.admin.decisions||[]),...(S.admin.decisionsThis||[])];S.admin.decisionsThis=[];S.actions.forEach(a=>{if(a.col==='done'&&!a.arch)a.arch=entry.lockedAt})}
+  if(roll){S.progress.last=[...S.progress.this];S.progress.this=[];S.admin.decisions=[...(S.admin.decisions||[]),...(S.admin.decisionsThis||[])];S.admin.decisionsThis=[];S.actions.forEach(a=>{if(a.col==='done'&&!a.arch)a.arch=entry.lockedAt});
+    const wdn=nowD().getDay();const nx=weekDraft(Math.max(0,Math.floor(todayIdx()/5))+((wdn===0||wdn===6)?1:0));if(nx.lines.length){S.progress.this=nx.lines;S.status=nx.status}}
   save();return true;
 }
 function viewArchive(){
@@ -3073,7 +3090,7 @@ function buildPdf(J,D){
         fc(K.wh);dc(K.line);doc.roundedRect(x+PAD,yy+13,iw,3.6,1.8,1.8,'FD');
         const fw=Math.min(1,bp)*iw;if(fw>0.5){fc(col);doc.roundedRect(x+PAD,yy+13,Math.max(fw,3.6),3.6,1.8,1.8,'F')}
         dc(K.ink);doc.setLineWidth(.5);doc.line(x+PAD+el*iw,yy+11.8,x+PAD+el*iw,yy+17.8);doc.setLineWidth(.25);
-        font(7.8);tc(K.mut);doc.text(Math.round(bp*100)+'% of days used  ·  marker = '+Math.round(el*100)+'% of time elapsed',x+PAD,yy+23);
+        font(7.8);tc(K.mut);doc.text(Math.round(bp*100)+'% of days used  ·  marker = '+Math.round(el*100)+'% of '+(D.c.elapsedLbl||'time elapsed'),x+PAD,yy+23);
       }
       else if(b.k==='empty'){font(9);tc(K.mut);doc.text(clean(b.t),x+PAD,yy+3.6)}
       yy+=bh;
